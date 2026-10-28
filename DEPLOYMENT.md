@@ -28,7 +28,7 @@ can never accidentally run unprotected.
 | `PORTAL_PASSWORD` | From step 1. Share with the team out of band. |
 | `GOOGLE_CLIENT_EMAIL` | Service account email. |
 | `GOOGLE_PRIVATE_KEY` | Paste the whole key including `-----BEGIN PRIVATE KEY-----`. Netlify preserves `\n` escapes; the code converts them. |
-| `GOOGLE_SHEET_ID` | Target spreadsheet. |
+| `GOOGLE_SHEET_ID` | Target spreadsheet. It needs a `Tasks` tab for events and a `WorkTasks` tab (columns A:I, header row first) for event work tasks. |
 | `GOOGLE_DRIVE_PARENT_FOLDER_ID` | Parent folder for new project folders. |
 | `WDS_INTRO_DOC_ID` | Optional. Intro slides to copy. |
 | `TELEGRAM_BOT_TOKEN` | Optional. Omit to disable notifications. |

@@ -22,7 +22,7 @@ Type any password at the unlock screen. You get five fictional events from
 [`fixtures/tasks.demo.json`](fixtures/tasks.demo.json) and can create more. No Google
 or Telegram call is made. Tasks you create land in `wds-portal-demo-tasks.json` in
 your system temp directory — the two endpoints are separate functions and cannot
-share memory, so they share that file instead. Delete it to reset the demo.
+share memory, so they share that file instead. Work tasks go to `wds-portal-demo-work-tasks.json` beside it. Delete both to reset the demo.
 
 That file only works because both functions run on your machine. A demo deployed to
 a preview URL is read-only: it serves the fixtures and tells you so when you submit,
