@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { clearPassword, createTask, getPassword, getTasks, setPassword } from './api';
+import { clearPassword, createTask, createWorkTask, deleteWorkTask, getPassword, getTasks, getWorkTasks, setPassword, updateWorkTask } from './api';
 import TaskCard from './components/TaskCard';
 import EventPage from './pages/EventPage';
 import type { TasksLoad } from './pages/EventPage';
 import TaskCreatePage from './pages/TaskCreatePage';
-import type { FormStatus, Task, TaskInput } from './types';
+import type { MutationResult, WorkTaskController, WorkTasksState } from './events/workTasks';
+import type { ApiResponse, FormStatus, Task, TaskInput, WorkTask } from './types';
 
 type View = 'checking' | 'locked' | 'portal';
 type LoadTasksResult =
@@ -48,6 +49,9 @@ function PortalApp() {
   const [input, setInput] = useState<TaskInput>(emptyInput);
   const [status, setStatus] = useState<FormStatus>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [workTasks, setWorkTasks] = useState<WorkTask[]>([]);
+  const [workState, setWorkState] = useState<WorkTasksState>({ kind: 'loading' });
+  const [workLoadedFor, setWorkLoadedFor] = useState<string | null>(null);
 
   const lock = useCallback((message: string) => {
     clearPassword();
@@ -129,6 +133,68 @@ function PortalApp() {
       navigate('/unlock', { replace: true, state: { from: location.pathname } });
     }
   }
+
+  const expireSession = useCallback(() => {
+    lock('Session expired. Enter the portal password again.');
+    navigate('/unlock', { replace: true, state: { from: window.location.pathname } });
+  }, [lock, navigate]);
+
+  const loadWorkTasks = useCallback(async (eventId: string, quiet = false): Promise<MutationResult> => {
+    if (!quiet) {
+      setWorkLoadedFor(null);
+      setWorkState({ kind: 'loading' });
+    }
+    const fail = (message: string): MutationResult => {
+      setWorkLoadedFor(eventId);
+      setWorkState({ kind: 'error', message });
+      return { ok: false, message };
+    };
+    try {
+      const { response, data } = await getWorkTasks(eventId);
+      if (response.status === 401) {
+        expireSession();
+        return { ok: false, message: 'Session expired.' };
+      }
+      if (!response.ok || data?.status !== 'success') return fail(data?.message ?? 'Could not load tasks for this event.');
+      setWorkTasks(data.workTasks ?? []);
+      setWorkLoadedFor(eventId);
+      setWorkState({ kind: 'ready' });
+      return { ok: true };
+    } catch {
+      return fail('Could not reach the portal. Check your connection and try again.');
+    }
+  }, [expireSession]);
+
+  const mutateWorkTask = useCallback(async (
+    eventId: string,
+    request: () => Promise<{ response: Response; data?: ApiResponse }>,
+    failure: string,
+  ): Promise<MutationResult> => {
+    try {
+      const { response, data } = await request();
+      if (response.status === 401) {
+        expireSession();
+        return { ok: false, message: 'Session expired.' };
+      }
+      if (!response.ok || data?.status !== 'success') return { ok: false, message: data?.message ?? failure };
+    } catch {
+      return { ok: false, message: 'Could not reach the portal. Check your connection and try again.' };
+    }
+    await loadWorkTasks(eventId, true);
+    return { ok: true };
+  }, [expireSession, loadWorkTasks]);
+
+  const startWorkLoad = useCallback((eventId: string) => void loadWorkTasks(eventId), [loadWorkTasks]);
+
+  const workController: WorkTaskController = {
+    tasks: workTasks,
+    state: workState,
+    loadedFor: workLoadedFor,
+    load: startWorkLoad,
+    create: (eventId, input) => mutateWorkTask(eventId, () => createWorkTask(eventId, input), 'Could not create the task.'),
+    update: (eventId, workTaskId, changes) => mutateWorkTask(eventId, () => updateWorkTask(workTaskId, changes), 'Could not update the task.'),
+    remove: (eventId, workTaskId) => mutateWorkTask(eventId, () => deleteWorkTask(workTaskId), 'Could not delete the task.'),
+  };
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -265,7 +331,7 @@ function PortalApp() {
         path="/events/:eventId"
         element={
           view === 'portal' ? (
-            <EventPage load={load} onRetry={() => void handleRetry()} tasks={tasks} />
+            <EventPage load={load} onRetry={() => void handleRetry()} tasks={tasks} work={workController} />
           ) : view === 'checking' ? (
             checkingScreen
           ) : (

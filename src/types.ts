@@ -39,7 +39,38 @@ export interface EventSummary {
   createdAt: string;
 }
 
+export const WORK_TASK_STATUSES = ['To do', 'In progress', 'Done'] as const;
+
+export interface WorkTask {
+  workTaskId: string;
+  eventId: string;
+  title: string;
+  description: string;
+  assignee: string;
+  dueDate: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkTaskInput {
+  title: string;
+  description: string;
+  assignee: string;
+  dueDate: string;
+}
+
+export type WorkTaskChanges = Partial<WorkTaskInput & { status: string }>;
+
+export interface WorkTasksResponse extends ApiResponse {
+  workTasks?: WorkTask[];
+}
+
+export interface WorkTaskResponse extends ApiResponse {
+  workTask?: WorkTask;
+}
+
 export interface TaskStatusGroupData {
   status: string;
-  tasks: Task[];
+  tasks: WorkTask[];
 }
