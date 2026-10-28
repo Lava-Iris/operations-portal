@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { clearPassword, createTask, getPassword, getTasks, setPassword } from './api';
 import TaskCard from './components/TaskCard';
+import EventPage from './pages/EventPage';
+import type { TasksLoad } from './pages/EventPage';
 import TaskCreatePage from './pages/TaskCreatePage';
 import type { FormStatus, Task, TaskInput } from './types';
 
@@ -29,6 +31,11 @@ export default function App() {
   );
 }
 
+function returnPath(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from;
+  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.startsWith('/unlock') ? from : '/';
+}
+
 function PortalApp() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -37,6 +44,7 @@ function PortalApp() {
   const [gateError, setGateError] = useState('');
   const [tasks, setTasks] = useState<Task[]>([]);
   const [listMessage, setListMessage] = useState('Loading tasks…');
+  const [load, setLoad] = useState<TasksLoad>({ kind: 'loading' });
   const [input, setInput] = useState<TaskInput>(emptyInput);
   const [status, setStatus] = useState<FormStatus>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -55,36 +63,44 @@ function PortalApp() {
 
   const loadTasks = useCallback(async (passwordOverride?: string): Promise<LoadTasksResult> => {
     setListMessage('Loading tasks…');
+    setLoad({ kind: 'loading' });
     try {
       const { response, data } = await getTasks(passwordOverride);
       if (response.status === 401) {
         setTasks([]);
         setListMessage('');
+        setLoad({ kind: 'error', message: 'Incorrect password.' });
         return { kind: 'unauthorized', message: 'Incorrect password.' };
       }
       if (!response.ok || data?.status !== 'success') {
         const message = data?.message ?? 'Error loading task database.';
         setTasks([]);
         setListMessage(message);
+        setLoad({ kind: 'error', message });
         return { kind: 'server-error', message };
       }
       const newestFirst = [...(data.tasks ?? [])].reverse();
       setTasks(newestFirst);
       setListMessage(newestFirst.length ? '' : 'No tasks created yet.');
+      setLoad({ kind: 'ready' });
       return { kind: 'success' };
     } catch {
       const message = 'Could not reach the portal. Check your connection and try again.';
       setTasks([]);
       setListMessage(message);
+      setLoad({ kind: 'error', message });
       return { kind: 'network-error', message };
     }
   }, []);
 
   useEffect(() => {
+    const entryPath = `${location.pathname}${location.search}`;
+    const unlockState = { from: entryPath };
+
     if (!getPassword()) {
       setView('locked');
       if (location.pathname !== '/unlock') {
-        navigate('/unlock', { replace: true });
+        navigate('/unlock', { replace: true, state: unlockState });
       }
       return;
     }
@@ -93,17 +109,26 @@ function PortalApp() {
       if (result.kind === 'success') {
         setView('portal');
         if (location.pathname === '/unlock') {
-          navigate('/', { replace: true });
+          navigate(returnPath(location.state), { replace: true });
         }
       } else if (result.kind === 'unauthorized') {
         lock(result.message);
-        navigate('/unlock', { replace: true });
+        navigate('/unlock', { replace: true, state: unlockState });
       } else {
         showGateError(result.message);
-        navigate('/unlock', { replace: true });
+        navigate('/unlock', { replace: true, state: unlockState });
       }
     });
-  }, [loadTasks, lock, location.pathname, navigate, showGateError]);
+    // Session check runs once on startup; later navigation must not refetch.
+  }, []);
+
+  async function handleRetry() {
+    const result = await loadTasks();
+    if (result.kind === 'unauthorized') {
+      lock('Session expired. Enter the portal password again.');
+      navigate('/unlock', { replace: true, state: { from: location.pathname } });
+    }
+  }
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,7 +137,7 @@ function PortalApp() {
     if (result.kind === 'success') {
       setPassword(password);
       setView('portal');
-      navigate('/', { replace: true });
+      navigate(returnPath(location.state), { replace: true });
     } else if (result.kind === 'unauthorized') {
       lock(result.message);
     } else {
@@ -158,6 +183,15 @@ function PortalApp() {
   }
 
   const update = (field: keyof TaskInput, value: string) => setInput((current) => ({ ...current, [field]: value }));
+
+  const checkingScreen = (
+    <main className="mx-auto w-[min(100%-2rem,480px)] pt-[14vh] pb-[72px] max-[600px]:pt-[22px]">
+      <section className="rounded-[18px] border border-[#304537]/[.12] bg-white/[.94] p-7 shadow-[0_18px_50px_rgba(31,50,38,.07)] max-[600px]:rounded-[14px] max-[600px]:p-[22px]">
+        <h1 className="mb-4 text-[1.7rem] leading-tight font-bold sm:text-[2rem]">WDS Operations Portal</h1>
+        <p className="text-sm text-[#5c6961]">Checking your session…</p>
+      </section>
+    </main>
+  );
 
   return (
     <Routes>
@@ -209,7 +243,7 @@ function PortalApp() {
               </section>
 
               <section className="mb-5 rounded-[18px] border border-[#304537]/[.12] bg-white/[.94] p-7 shadow-[0_18px_50px_rgba(31,50,38,.07)] max-[600px]:rounded-[14px] max-[600px]:p-[22px]">
-                <div className="mb-6 flex items-center justify-between gap-4">
+                <div className="mb-6 flex items-center justify-between gap-4" id="events">
                   <div><p className="mb-[3px] text-[.76rem] font-bold tracking-[.13em] text-[#6c8f31] uppercase">02</p><h2 className="text-[1.35rem] font-bold">Events</h2></div>
                   <span className="rounded-full bg-[#edf4e6] px-[10px] py-1.5 text-xs font-bold text-[#4d682d]">{tasks.length} total</span>
                 </div>
@@ -220,14 +254,22 @@ function PortalApp() {
               </section>
             </main>
           ) : view === 'checking' ? (
-            <main className="mx-auto w-[min(100%-2rem,480px)] pt-[14vh] pb-[72px] max-[600px]:pt-[22px]">
-              <section className="rounded-[18px] border border-[#304537]/[.12] bg-white/[.94] p-7 shadow-[0_18px_50px_rgba(31,50,38,.07)] max-[600px]:rounded-[14px] max-[600px]:p-[22px]">
-                <h1 className="mb-4 text-[1.7rem] leading-tight font-bold sm:text-[2rem]">WDS Operations Portal</h1>
-                <p className="text-sm text-[#5c6961]">Checking your session…</p>
-              </section>
-            </main>
+            checkingScreen
           ) : (
-            <Navigate to="/unlock" replace />
+            <Navigate replace state={{ from: location.pathname }} to="/unlock" />
+          )
+        }
+      />
+
+      <Route
+        path="/events/:eventId"
+        element={
+          view === 'portal' ? (
+            <EventPage load={load} onRetry={() => void handleRetry()} tasks={tasks} />
+          ) : view === 'checking' ? (
+            checkingScreen
+          ) : (
+            <Navigate replace state={{ from: location.pathname }} to="/unlock" />
           )
         }
       />
@@ -246,7 +288,7 @@ function PortalApp() {
               submitting={submitting}
             />
           ) : (
-            <Navigate to="/unlock" replace />
+            <Navigate replace state={{ from: location.pathname }} to="/unlock" />
           )
         }
       />
