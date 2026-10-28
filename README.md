@@ -92,10 +92,19 @@ wds-ops-portal/
 │   ├── App.tsx               # Routes, unlock flow, and task dashboard
 │   ├── api.ts                # Typed API and session-password helpers
 │   ├── components/
-│   │   └── TaskCard.tsx       # Reusable task summary
+│   │   ├── EventDetail.tsx    # Single-event layout and navigation
+│   │   ├── EventResources.tsx # Validated HTTPS resource links
+│   │   ├── EventTaskCard.tsx  # Task summary inside the event view
+│   │   ├── TaskCard.tsx       # Dashboard event card, links to /events/:id
+│   │   └── TaskStatusGroup.tsx # One status heading and its tasks
+│   ├── events/
+│   │   ├── eventSource.ts     # The only task-to-event mapping (swap point)
+│   │   └── groupTasks.ts      # Groups tasks by API status
+│   ├── lib/                   # safeUrl and date formatting helpers
 │   ├── main.tsx              # React entry point
 │   ├── pages/
-│   │   └── TaskCreatePage.tsx # Event-task creation route
+│   │   ├── EventPage.tsx      # /events/:eventId states and detail
+│   └── TaskCreatePage.tsx # Event-task creation route
 │   ├── styles.css            # Tailwind entry point and global base styles
 │   └── types.ts              # Shared frontend data contracts
 ├── scripts/
@@ -106,6 +115,12 @@ wds-ops-portal/
 ├── index.html                # Vite HTML entry point
 └── tsconfig.json             # Strict TypeScript configuration
 ```
+
+Run `npm test` for the Vitest suite and `npm run build` for the type check and
+production build. The event view lives at `/events/:eventId`; the task API has no
+event identifier, so `src/events/eventSource.ts` currently treats each task row as
+one event keyed by `taskId`. Only that file needs to change when a stable event
+identifier exists.
 
 Portal components use Tailwind utility classes in their JSX. Global styles and the
 Tailwind theme live in `src/styles.css`; Vite loads Tailwind through its plugin.

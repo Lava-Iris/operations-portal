@@ -77,11 +77,14 @@ folder. Just open a PR.
 ```bash
 npx @fission-ai/openspec@latest validate --all --strict
 node --check netlify/functions/create-task.mjs    # and any file you touched
+npm test
+npm run build
 npm audit --omit=dev
 ```
 
-There is no test framework. `scripts/diagnostics/debug-google.mjs` and the
-`scripts/diagnostics/test-*.mjs` scripts are hand-run diagnostics, not a suite.
+`npm test` runs the Vitest frontend suite. `scripts/diagnostics/debug-google.mjs`
+and the `scripts/diagnostics/test-*.mjs` scripts are hand-run diagnostics, not part
+of it.
 The Google diagnostics need real credentials; don't run them in demo mode.
 
 Conventions the code follows: ESM `import` only, two-space indent, single quotes,
