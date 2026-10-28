@@ -28,3 +28,18 @@ export type FormStatus = { kind: 'success' | 'error'; message: string } | null;
 export interface TasksResponse extends ApiResponse {
   tasks?: Task[];
 }
+
+export interface EventSummary {
+  id: string;
+  name: string;
+  date: string;
+  location: string;
+  description: string;
+  driveUrl: string;
+  createdAt: string;
+}
+
+export interface TaskStatusGroupData {
+  status: string;
+  tasks: Task[];
+}

@@ -19,6 +19,12 @@
 		background: radial-gradient(circle at top left, #dce9db 0, transparent 35rem), #eef2eb;
 	}
 
+	a:focus-visible,
+	button:focus-visible {
+		outline: 3px solid #517d3d;
+		outline-offset: 2px;
+	}
+
 	button,
 	input {
 		font: inherit;
