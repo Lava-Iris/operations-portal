@@ -26,6 +26,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/work-tasks"
+  to = "/.netlify/functions/work-tasks"
+  status = 200
+
+[[redirects]]
    from = "/*"
    to = "/index.html"
    status = 200

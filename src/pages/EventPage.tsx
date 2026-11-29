@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import EventDetail, { EventPageShell } from '../components/EventDetail';
 import { findEvent } from '../events/eventSource';
+import type { WorkTaskController } from '../events/workTasks';
 import type { Task } from '../types';
 
 export type TasksLoad = { kind: 'loading' } | { kind: 'ready' } | { kind: 'error'; message: string };
@@ -9,12 +11,20 @@ interface EventPageProps {
   tasks: Task[];
   load: TasksLoad;
   onRetry: () => void;
+  work: WorkTaskController;
 }
 
 const panel = 'rounded-[18px] border border-[#304537]/[.12] bg-white/[.94] p-7 shadow-[0_18px_50px_rgba(31,50,38,.07)]';
 
-export default function EventPage({ tasks, load, onRetry }: EventPageProps) {
+export default function EventPage({ tasks, load, onRetry, work }: EventPageProps) {
   const { eventId = '' } = useParams();
+  const event = load.kind === 'ready' ? findEvent(tasks, eventId) : null;
+  const loadWork = work.load;
+  const eventFound = event !== null;
+
+  useEffect(() => {
+    if (eventFound) loadWork(eventId);
+  }, [eventFound, eventId, loadWork]);
 
   if (load.kind === 'loading') {
     return (
@@ -36,7 +46,6 @@ export default function EventPage({ tasks, load, onRetry }: EventPageProps) {
     );
   }
 
-  const event = findEvent(tasks, eventId);
   if (!event) {
     return (
       <EventPageShell>
@@ -48,5 +57,5 @@ export default function EventPage({ tasks, load, onRetry }: EventPageProps) {
     );
   }
 
-  return <EventDetail event={event} tasks={tasks} />;
+  return <EventDetail event={event} work={work} />;
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { findEvent, tasksForEvent } from './eventSource';
+import { findEvent } from './eventSource';
 import { groupTasksByStatus, UNKNOWN_STATUS } from './groupTasks';
 import { formatEventDate } from '../lib/formatDate';
 import { safeHttpsUrl } from '../lib/safeUrl';
-import type { Task } from '../types';
+import { workTasksForEvent } from './workTasks';
+import type { Task, WorkTask } from '../types';
 
 const task = (overrides: Partial<Task> = {}): Task => ({
   taskId: 'TASK-1',
@@ -18,17 +19,28 @@ const task = (overrides: Partial<Task> = {}): Task => ({
   ...overrides,
 });
 
+const workTask = (overrides: Partial<WorkTask> = {}): WorkTask => ({
+  workTaskId: 'WT-1',
+  eventId: 'A',
+  title: 'Book venue',
+  description: '',
+  assignee: '',
+  dueDate: '',
+  status: 'To do',
+  createdAt: '',
+  updatedAt: '',
+  ...overrides,
+});
+
 describe('event selection', () => {
   const tasks = [task({ taskId: 'A', taskName: 'Same name' }), task({ taskId: 'B', taskName: 'Same name' })];
 
   it('selects by id even when display values collide', () => {
     expect(findEvent(tasks, 'B')?.id).toBe('B');
-    expect(tasksForEvent(tasks, 'B')).toEqual([tasks[1]]);
   });
 
   it('returns null for an unknown event', () => {
     expect(findEvent(tasks, 'missing')).toBeNull();
-    expect(tasksForEvent(tasks, 'missing')).toEqual([]);
   });
 
   it('cannot select a task without an id', () => {
@@ -36,14 +48,38 @@ describe('event selection', () => {
   });
 });
 
+describe('work task association', () => {
+  const tasks = [
+    workTask({ workTaskId: '1', eventId: 'A', title: 'Same title' }),
+    workTask({ workTaskId: '2', eventId: 'B', title: 'Same title' }),
+  ];
+
+  it('returns only tasks whose event id matches exactly', () => {
+    expect(workTasksForEvent(tasks, 'B').map((t) => t.workTaskId)).toEqual(['2']);
+    expect(workTasksForEvent(tasks, 'missing')).toEqual([]);
+  });
+
+  it('does not match by event name, title or prefix', () => {
+    expect(workTasksForEvent(tasks, 'Workshop')).toEqual([]);
+    expect(workTasksForEvent(tasks, '')).toEqual([]);
+  });
+
+  it('keeps tasks with the event when its display name changes', () => {
+    const before = findEvent([task({ taskId: 'A', taskName: 'Old name' })], 'A');
+    const after = findEvent([task({ taskId: 'A', taskName: 'New name' })], 'A');
+    expect(before?.id).toBe(after?.id);
+    expect(workTasksForEvent(tasks, after!.id).map((t) => t.workTaskId)).toEqual(['1']);
+  });
+});
+
 describe('task grouping', () => {
-  it('groups by the actual status values in first-seen order', () => {
+  it('orders supported statuses first, then other values', () => {
     const groups = groupTasksByStatus([
-      task({ taskId: '1', status: 'Blocked' }),
-      task({ taskId: '2', status: 'Pending' }),
-      task({ taskId: '3', status: 'Blocked' }),
+      workTask({ workTaskId: '1', status: 'Blocked' }),
+      workTask({ workTaskId: '2', status: 'To do' }),
+      workTask({ workTaskId: '3', status: 'Blocked' }),
     ]);
-    expect(groups.map((g) => [g.status, g.tasks.length])).toEqual([['Blocked', 2], ['Pending', 1]]);
+    expect(groups.map((g) => [g.status, g.tasks.length])).toEqual([['To do', 1], ['Blocked', 2]]);
   });
 
   it('does not invent empty groups', () => {
@@ -51,7 +87,7 @@ describe('task grouping', () => {
   });
 
   it('labels a blank status instead of inventing one', () => {
-    expect(groupTasksByStatus([task({ status: '  ' })])[0].status).toBe(UNKNOWN_STATUS);
+    expect(groupTasksByStatus([workTask({ status: '  ' })])[0].status).toBe(UNKNOWN_STATUS);
   });
 });
 

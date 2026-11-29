@@ -1,9 +1,10 @@
 import type { EventSummary, Task } from '../types';
 
 /**
- * The only place that decides how API tasks map to events. The task API has no
- * event identifier, so an event is currently one task row keyed by its taskId.
- * Replace these three functions when a stable eventId or event endpoint exists.
+ * The only place that decides how API rows map to events. The task API has no
+ * separate event identifier, so an event is one row keyed by its immutable
+ * taskId, and that value is the stable event ID that work tasks reference.
+ * Replace these functions when a dedicated event endpoint exists.
  */
 
 export function toEvent(task: Task): EventSummary | null {
@@ -22,8 +23,4 @@ export function toEvent(task: Task): EventSummary | null {
 export function findEvent(tasks: Task[], eventId: string): EventSummary | null {
   const task = tasks.find((candidate) => candidate.taskId === eventId);
   return task ? toEvent(task) : null;
-}
-
-export function tasksForEvent(tasks: Task[], eventId: string): Task[] {
-  return tasks.filter((task) => task.taskId === eventId);
 }

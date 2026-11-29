@@ -1,4 +1,4 @@
-import type { ApiResponse, TaskInput, TasksResponse } from './types';
+import type { ApiResponse, TaskInput, TasksResponse, WorkTaskChanges, WorkTaskInput, WorkTaskResponse, WorkTasksResponse } from './types';
 
 const API_BASE_URL = '/api';
 const PASSWORD_KEY = 'wds-portal-password';
@@ -44,3 +44,32 @@ export async function createTask(input: TaskInput): Promise<{ response: Response
     throw error;
   }
 }
+
+async function workTaskRequest<T>(
+  action: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<{ response: Response; data?: T }> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/work-tasks${path}`, {
+      ...init,
+      headers: headers(getPassword(), init.body ? { 'Content-Type': 'application/json' } : undefined),
+    });
+    return { response, data: await parseJson<T>(response) };
+  } catch (error) {
+    console.error(`Failed to ${action}:`, error);
+    throw error;
+  }
+}
+
+export const getWorkTasks = (eventId: string) =>
+  workTaskRequest<WorkTasksResponse>('load work tasks', `?eventId=${encodeURIComponent(eventId)}`);
+
+export const createWorkTask = (eventId: string, input: WorkTaskInput) =>
+  workTaskRequest<WorkTaskResponse>('create work task', '', { method: 'POST', body: JSON.stringify({ ...input, eventId }) });
+
+export const updateWorkTask = (workTaskId: string, changes: WorkTaskChanges) =>
+  workTaskRequest<WorkTaskResponse>('update work task', '', { method: 'PATCH', body: JSON.stringify({ ...changes, workTaskId }) });
+
+export const deleteWorkTask = (workTaskId: string) =>
+  workTaskRequest<ApiResponse>('delete work task', `?id=${encodeURIComponent(workTaskId)}`, { method: 'DELETE' });

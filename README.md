@@ -59,7 +59,8 @@ fictional fixtures and a temporary local store without contacting Google or Tele
 3. **Database Logging:** Appends structured event metadata (`Task_ID`, `Task_Name`, `Event_Date`, `Location`, `Description`, `Status`, `Drive_URL`, `Form_QR_URL`, `Created_At`) to the Google Sheet.
 4. **QR Code Generation:** Constructs inline dynamic QR codes for optional feedback and registration forms.
 5. **Real-time Event Broadcasting:** Dispatches formatted HTML notification payloads to designated Telegram channels or groups, with all user-supplied values escaped.
-6. **Credential-free Demo Mode:** Serves fictional events and accepts local-only demo tasks without calling Google Workspace or Telegram.
+6. **Event Work Tasks:** Organisers create, edit, assign, set the status of and delete volunteer work tasks for an event. Each task stores the stable ID of its event on a separate `WorkTasks` sheet tab.
+7. **Credential-free Demo Mode:** Serves fictional events and accepts local-only demo tasks without calling Google Workspace or Telegram.
 
 ---
 
@@ -78,10 +79,12 @@ wds-ops-portal/
 │   ├── google.mjs            # Sheets and Drive service-account clients
 │   ├── http.mjs              # JSON response and body-parsing helpers
 │   ├── telegram.mjs          # Telegram sendMessage over fetch
-│   └── validate.mjs          # Input validation and length caps
+│   ├── validate.mjs          # Input validation and length caps
+│   └── workTasks.mjs         # Work-task persistence (Sheets and demo stores)
 ├── netlify/functions/
 │   ├── create-task.mjs       # POST /api/create-task
-│   └── tasks.mjs             # GET /api/tasks
+│   ├── tasks.mjs             # GET /api/tasks
+│   └── work-tasks.mjs        # GET/POST/PATCH/DELETE /api/work-tasks
 ├── fixtures/
 │   └── tasks.demo.json       # Fictional events served in DEMO_MODE
 ├── openspec/                 # Specs and change proposals (see below)
@@ -94,12 +97,14 @@ wds-ops-portal/
 │   ├── components/
 │   │   ├── EventDetail.tsx    # Single-event layout and navigation
 │   │   ├── EventResources.tsx # Validated HTTPS resource links
-│   │   ├── EventTaskCard.tsx  # Task summary inside the event view
+│   │   ├── EventTaskCard.tsx  # One work task: status, edit, confirmed delete
 │   │   ├── TaskCard.tsx       # Dashboard event card, links to /events/:id
-│   │   └── TaskStatusGroup.tsx # One status heading and its tasks
+│   │   ├── TaskStatusGroup.tsx # One status heading and its work tasks
+│   │   └── WorkTaskForm.tsx   # Create and edit form for a work task
 │   ├── events/
 │   │   ├── eventSource.ts     # The only task-to-event mapping (swap point)
-│   │   └── groupTasks.ts      # Groups tasks by API status
+│   │   ├── groupTasks.ts      # Groups work tasks by status
+│   │   └── workTasks.ts       # Event association and work-task controller types
 │   ├── lib/                   # safeUrl and date formatting helpers
 │   ├── main.tsx              # React entry point
 │   ├── pages/
@@ -117,10 +122,11 @@ wds-ops-portal/
 ```
 
 Run `npm test` for the Vitest suite and `npm run build` for the type check and
-production build. The event view lives at `/events/:eventId`; the task API has no
-event identifier, so `src/events/eventSource.ts` currently treats each task row as
-one event keyed by `taskId`. Only that file needs to change when a stable event
-identifier exists.
+production build. The event view lives at `/events/:eventId`. The task API has no
+separate event identifier, so `src/events/eventSource.ts` treats each task row as
+one event keyed by its immutable `taskId`, and that value is the event ID work
+tasks reference. Only that file needs to change when a dedicated event identifier
+exists. Work tasks are matched to an event by exact ID, never by name.
 
 Portal components use Tailwind utility classes in their JSX. Global styles and the
 Tailwind theme live in `src/styles.css`; Vite loads Tailwind through its plugin.
@@ -196,7 +202,8 @@ from [`fixtures/tasks.demo.json`](fixtures/tasks.demo.json), and you can create 
 In demo mode nothing leaves your machine: no Google Sheet is read or written, no
 Drive folder is created, no Telegram message is sent. Tasks you create are appended
 to a scratch file in your system temp directory (`wds-portal-demo-tasks.json`) —
-delete it to reset the demo to just the fixtures. Creating tasks works when you run
+delete it to reset the demo to just the fixtures. Work tasks go to a second scratch
+file, `wds-portal-demo-work-tasks.json`, in the same directory. Creating tasks works when you run
 the portal locally; a demo deployed to a preview URL is read-only and says so,
 because each deployed function has its own container and cannot share that file. Everything else is the real thing —
 the same validation rules, status codes, and response shapes — so it is a faithful
@@ -238,7 +245,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for deploying to Netlify.
 
 ## API Specifications
 
-In normal operation, both endpoints require an `X-Portal-Password` header matching
+In normal operation, every endpoint requires an `X-Portal-Password` header matching
 `PORTAL_PASSWORD`. Requests without it return `401`. If `PORTAL_PASSWORD` is missing
 or invalid, the API returns `503` and refuses all traffic. Local demo mode does not
 require real credentials or make external calls. Demo mode is deliberately refused
@@ -291,6 +298,29 @@ Retrieves logged task entries from the `Tasks` sheet tab.
     ]
   }
   ```
+
+---
+
+### `/api/work-tasks`
+Manages work tasks for an event. Event records on the `Tasks` tab are never read as
+work tasks. Work tasks persist on a `WorkTasks` tab of the same spreadsheet; create
+the tab with a header row and columns `workTaskId`, `eventId`, `title`,
+`description`, `assignee`, `dueDate`, `status`, `createdAt`, `updatedAt` (A:I).
+Every authenticated caller may use every method, and responses use the same
+`{ "status": "success" | "error" }` envelope.
+
+| Method | Request | Result |
+| --- | --- | --- |
+| `GET` | `?eventId=<taskId>` | `200` with `workTasks` for that event only |
+| `POST` | `{ "eventId", "title", "description?", "assignee?", "dueDate?" }` | `201` with `workTask`; `404` if the event does not exist |
+| `PATCH` | `{ "workTaskId", "title?", "description?", "assignee?", "dueDate?", "status?" }` | `200` with the updated `workTask`; `404` if missing |
+| `DELETE` | `?id=<workTaskId>` | `200`; `404` if missing |
+
+`title` is required (120 characters). `description` is capped at 1000 characters,
+`assignee` at 80, and `dueDate` is `YYYY-MM-DD`. `status` is one of `To do`,
+`In progress` or `Done`; new tasks start as `To do`. Invalid input returns `400`,
+a Sheets failure returns `502`, and in a shared demo deployment the mutations
+return `403` because the demo store is read-only there.
 
 ---
 
